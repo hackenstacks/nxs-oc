@@ -18,3 +18,16 @@
 
 ---
 
+
+## Import PNG character cards (2026-12-30 00:47)
+
+- **Status:** ✅ TESTED
+- **What:** The import button also takes PNG character cards, v1, v2 and v3 (and v3 JSON).
+- **Why:** Characters from the Character Forge and the PNG² editor should go straight into OC.
+- **How:** readPngCard() reads the chara/ccv3 text chunk; the picture becomes the avatar (at most 512 pixels). Lore is capped at 12,000 characters, always-on entries first, with a message about what was left out: one card had 350,000.
+- **Files:** index.html, nxs_oc_import_character.js, tests/. Installed in characters/OpenCharacters-0.0.5 too.
+- **Testing:** 12 unit tests; all 172 cards in NeXuS/characters readable; a Forge card, a v1 card and a v3 card imported in a real browser. Not tested: Firefox.
+- **Ticket:** c9c55961b2
+
+---
+

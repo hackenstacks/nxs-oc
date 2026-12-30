@@ -361,7 +361,7 @@
 
     <script type="module">
       import { $, $$, delay, showEl, hideEl, prompt2, createFloatingWindow, sanitizeHtml, textToSpeech, sha256Text, dedent, downloadText, createGpt3Tokenizer, cosineDistance } from "./utils.js?v=20";
-      import { readCharacterFile } from "./nxs_oc_import_character.js?v=2";
+      import { readCharacterFile, readPngCard } from "./nxs_oc_import_character.js?v=3";
 
       window.onerror = function(errorMsg, url, lineNumber, columnNumber, errorObj) {
         alert(`Please report this error on the Discord or Github:\n\n${errorMsg}\n\nstack: ${errorObj?.stack}\n\nline: ${lineNumber}`);
@@ -4537,12 +4537,29 @@ OVERALL SUMMARY:
 
       // import data if they click import button
       // NeXuS: a character file only adds a character. It opens in the character editor first, and existing data is never touched.
+      // card pictures can be several MB: keep a copy of at most 512 pixels
+      async function nxsAvatarFromPicture(file) {
+        const img = await createImageBitmap(file), scale = Math.min(1, 512 / Math.max(img.width, img.height));
+        const c = document.createElement("canvas");
+        c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+        const x = c.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(img, 0, 0, c.width, c.height);
+        return c.toDataURL("image/jpeg", 0.88);
+      }
+
       async function nxsImportCharacterFile(file) {
-        let json;
-        try { json = JSON.parse(await file.text()); } catch(e) { return false; }
+        let json, picture = "";
+        if(file.type === "image/png" || /\.png$/i.test(file.name)) {
+          json = readPngCard(new Uint8Array(await file.arrayBuffer()));
+          if(!json) { alert("There is no character inside this picture."); return true; }
+          picture = await nxsAvatarFromPicture(file).catch(() => "");
+        } else {
+          try { json = JSON.parse(await file.text()); } catch(e) { return false; }
+        }
         const found = readCharacterFile(json, (await db.misc.get("userName"))?.value);
         if(!found) return false;
-        const { character, chat } = found;
+        const { character, chat, leftOut } = found;
+        if(leftOut) alert(`This card has a very large lore book: ${leftOut} entries were left out to keep messages small.`);
+        if(picture) character.avatarUrl = picture; // the card picture itself
         const result = await characterDetailsPrompt(character);
         if(!result) return true; // cancelled
         const characterObj = await addCharacter(result);

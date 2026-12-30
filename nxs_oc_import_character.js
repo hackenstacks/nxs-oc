@@ -1,8 +1,9 @@
 // Turns character files into OpenCharacters characters:
 //   "fantasy-character"  Perchance character generator (perchance.org/inxs), v2-v4
-//   "chara_card_v2"      character card JSON (SillyTavern and others)
+//   character cards      v1, v2 and v3 (SillyTavern and others), as JSON or inside a PNG picture
 // Plain functions, no browser needed: node --test tests/
 
+const LORE_MAX = 12000; // characters: OC sends the instructions with every message, and some lore books are huge
 const NAME_MAX = 64; // OC character names: A-Z a-z 0-9 _ - and spaces
 
 export function isFantasyCharacter(json) {
@@ -22,8 +23,36 @@ function toPlainText(html) {
     .replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
 }
 
+// v2 and v3 keep the fields in "data"; v1 has them at the top
 export function isCharacterCard(json) {
-  return !!json && typeof json === "object" && json.spec === "chara_card_v2" && !!json.data && typeof json.data.name === "string";
+  if (!json || typeof json !== "object" || Array.isArray(json)) return false;
+  if (json.data && typeof json.data.name === "string") return /^chara_card_v[23]$/.test(json.spec);
+  return !json.spec && !json.formatName && typeof json.name === "string" && ["first_mes", "personality", "mes_example"].every(k => typeof json[k] === "string");
+}
+
+// PNG card: text chunk "chara" (or "ccv3") with the card as base64 JSON. -> card object or null
+export function readPngCard(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.length < 33 || view.getUint32(0) !== 0x89504e47) return null;
+  const latin = new TextDecoder("latin1"), found = {};
+  for (let i = 8; i + 12 <= bytes.length;) {
+    const size = view.getUint32(i), type = latin.decode(bytes.subarray(i + 4, i + 8)), start = i + 8;
+    if (start + size > bytes.length) break;
+    if (type === "tEXt") {
+      const zero = bytes.indexOf(0, start), key = latin.decode(bytes.subarray(start, zero));
+      if (zero > 0 && zero < start + size && (key === "chara" || key === "ccv3")) {
+        try {
+          const raw = atob(latin.decode(bytes.subarray(zero + 1, start + size)).trim());
+          const card = JSON.parse(new TextDecoder().decode(Uint8Array.from(raw, c => c.charCodeAt(0))));
+          if (isCharacterCard(card) || card?.data?.name) found[key] = card;
+        } catch (e) { /* not a readable card: keep looking */ }
+      }
+    }
+    i = start + size + 4;
+  }
+  const card = found.chara || found.ccv3 || null;
+  if (card && card.data && !isCharacterCard(card)) card.spec = "chara_card_v2"; // some tools leave the version out
+  return card;
 }
 
 // -> {character, chat} for a file we know, null for any other file
@@ -100,7 +129,7 @@ export function fromFantasyCharacter(json) {
 }
 
 export function fromCharacterCard(json, userName = "") {
-  const d = json.data;
+  const d = json.data && typeof json.data.name === "string" ? json.data : json;
   const text = v => (typeof v === "string" ? v.replace(/\r\n/g, "\n").trim() : "");
   const fullName = text(d.name) || "Unnamed";
   const parts = [text(d.system_prompt).replace(/\{\{original\}\}/gi, "").trim() || `You are ${fullName}. Stay in character and reply as ${fullName}.`];
@@ -108,8 +137,17 @@ export function fromCharacterCard(json, userName = "") {
   if (text(d.personality)) parts.push(`Personality: ${text(d.personality)}`);
   if (text(d.scenario)) parts.push(`Scenario: ${text(d.scenario)}`);
   const entries = Array.isArray(d.character_book?.entries) ? d.character_book.entries : [];
-  const lore = entries.filter(e => e && e.enabled !== false && text(e.content)).map(e => `- ${text(e.content)}`);
+  const wanted = entries.filter(e => e && e.enabled !== false && text(e.content));
+  const lore = [];
+  let size = 0;
+  for (const e of [...wanted.filter(e => e.constant), ...wanted.filter(e => !e.constant)]) { // always-on entries first
+    const line = `- ${text(e.content)}`;
+    if (size + line.length > LORE_MAX) continue;
+    size += line.length;
+    lore.push(line);
+  }
   if (lore.length) parts.push("Memories and lore:\n" + lore.join("\n"));
+  const leftOut = wanted.length - lore.length;
   if (text(d.mes_example)) parts.push(`Example messages, for the writing style:\n${text(d.mes_example)}`);
 
   const first = text(d.first_mes);
@@ -122,5 +160,6 @@ export function fromCharacterCard(json, userName = "") {
       initialMessages: first ? [{ author: "ai", content: fillNames(first, fullName, userName || "you"), hiddenFrom: [] }] : [],
     },
     chat: [],
+    leftOut,
   };
 }

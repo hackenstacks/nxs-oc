@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isFantasyCharacter, fromFantasyCharacter, readCharacterFile, safeName } from "../nxs_oc_import_character.js";
+import { isFantasyCharacter, fromFantasyCharacter, readCharacterFile, readPngCard, safeName } from "../nxs_oc_import_character.js";
 
 const FILE = {
   v: 4, app: "fantasy-character", name: 'Zoë "The Brush" Tusk', race: "Bugbear",
@@ -64,4 +64,27 @@ test("v2 card: avatars as base64, link or none", () => {
 });
 test("other files are left to OC's own import", () => {
   for (const j of [null, [], { formatName: "dexie" }, { spec: "chara_card_v2" }, { spec: "x", data: { name: "a" } }]) assert.equal(readCharacterFile(j), null);
+});
+
+function png(...texts) {
+  const part = (type, body) => { const b = Buffer.alloc(12 + body.length); b.writeUInt32BE(body.length, 0); b.write(type, 4, "latin1"); body.copy(b, 8); return b; };
+  return new Uint8Array(Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), part("IHDR", Buffer.alloc(13)),
+    ...texts.map(([k, v]) => part("tEXt", Buffer.from(k + "\0" + (typeof v === "string" ? v : Buffer.from(JSON.stringify(v)).toString("base64")), "latin1"))), part("IEND", Buffer.alloc(0))]));
+}
+test("PNG cards: v1, v2, v3, letters outside ASCII", () => {
+  const v1 = { name: "Zoë", description: "d", personality: "p", scenario: "", first_mes: "Hi", mes_example: "" };
+  assert.equal(readCharacterFile(readPngCard(png(["chara", v1]))).character.name, "Zoe");
+  assert.ok(readCharacterFile(readPngCard(png(["chara", card({ name: "Zoë" })]))).character.systemMessage.includes("Zoë"));
+  assert.equal(readCharacterFile(readPngCard(png(["ccv3", { ...card({}), spec: "chara_card_v3" }]))).character.name, "Bo");
+  assert.equal(readCharacterFile(readPngCard(png(["chara", { data: { name: "NoSpec" } }]))).character.name, "NoSpec");
+});
+test("PNG cards: plain, broken or cut-off pictures are refused quietly", () => {
+  for (const p of [png(), png(["chara", "%%%"]), png(["Comment", card({})]), png(["chara", card({})]).slice(0, 60), new Uint8Array(4)]) assert.equal(readPngCard(p), null);
+});
+
+test("huge lore books are cut, always-on entries stay", () => {
+  const entries = [...Array(100)].map((_, i) => ({ content: `${i} ` + "x".repeat(500), enabled: true })).concat({ content: "IMPORTANT", constant: true });
+  const { character: c, leftOut } = readCharacterFile(card({ character_book: { entries } }));
+  assert.ok(c.systemMessage.length < 12500 && c.systemMessage.includes("IMPORTANT")); assert.ok(leftOut > 70);
+  assert.equal(readCharacterFile(card({})).leftOut, 0);
 });

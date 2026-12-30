@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isFantasyCharacter, fromFantasyCharacter, readCharacterFile, readPngCard, safeName } from "../nxs_oc_import_character.js";
+import { isFantasyCharacter, fromFantasyCharacter, readCharacterFile, readPngCard, looksOf, picturePrompt, safeName } from "../nxs_oc_import_character.js";
 
 const FILE = {
   v: 4, app: "fantasy-character", name: 'Zoë "The Brush" Tusk', race: "Bugbear",
@@ -87,4 +87,13 @@ test("huge lore books are cut, always-on entries stay", () => {
   const { character: c, leftOut } = readCharacterFile(card({ character_book: { entries } }));
   assert.ok(c.systemMessage.length < 12500 && c.systemMessage.includes("IMPORTANT")); assert.ok(leftOut > 70);
   assert.equal(readCharacterFile(card({})).leftOut, 0);
+});
+
+test("pictures of the character get its looks, other pictures don't", () => {
+  const c = { name: "The Red Bo", systemMessage: "You are Bo.\nAppearance: tall\nLooks, for pictures: green coat" };
+  assert.equal(looksOf(c), "green coat"); assert.equal(looksOf({ systemMessage: "Appearance: tall" }), "tall"); assert.equal(looksOf(undefined), "");
+  assert.equal(picturePrompt("you by your window", c), "green coat. Scene: the character by their window");
+  assert.equal(picturePrompt("Bo's house", c), "green coat. Scene: Bo's house");
+  assert.equal(picturePrompt("the red bo dancing", c), "green coat. Scene: the red bo dancing"); assert.equal(picturePrompt("a red apple", c), "a red apple");
+  assert.equal(picturePrompt("a bottle by the window", c), "a bottle by the window"); assert.equal(picturePrompt("you", undefined), "you");
 });

@@ -163,3 +163,21 @@ export function fromCharacterCard(json, userName = "") {
     leftOut,
   };
 }
+
+// ── looks for pictures ──────────────────────────────────────────────────────
+// imported characters have a line made for pictures; otherwise the start of the sheet has to do
+export function looksOf(character) {
+  const sheet = String(character?.systemMessage || "");
+  return (sheet.match(/^Looks, for pictures: (.+)$/m)?.[1] || sheet.match(/^Appearance: (.+)$/m)?.[1] || sheet).slice(0, 400).trim();
+}
+
+// "/image you by a window" is about the character, "/image a red apple" is not
+export function picturePrompt(prompt, character) {
+  const split = t => t.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const name = String(character?.name || ""), words = split(prompt);
+  // name parts count with their capitals only: "Red" is the character, "a red apple" is not
+  const parts = split(name).filter(w => !/^(the|a|an|of|and)$/i.test(w));
+  const about = words.some(w => /^(you|your|yourself)$/i.test(w) || parts.includes(w)) || (!!name && ` ${words.join(" ")} `.toLowerCase().includes(` ${split(name).join(" ")} `.toLowerCase()));
+  const looks = about ? looksOf(character) : "";
+  return looks ? `${looks}. Scene: ${prompt.replace(/\byour\b/gi, "their").replace(/\b(you|yourself)\b/gi, "the character")}` : prompt;
+}

@@ -31,3 +31,16 @@
 
 ---
 
+
+## OC talks through Hermod: chat, pictures, video (2026-12-30 01:00)
+
+- **Status:** ✅ TESTED on a separate test server; needs the Bifrost restart to work live
+- **What:** Hermod is in OC's provider bar. /video and /animate go to Hermod and video answers get a player. /image and the picture button now send the character's looks.
+- **Why:** Anon wants pictures and video in OC through Bifrost.
+- **How:** looksOf() and picturePrompt() in nxs_oc_import_character.js; nxsShowVideos() in index.html. The bar itself never worked: a script Bifrost adds to the page overrode it (bifrost-bridge ticket 443bd5c364).
+- **Files:** index.html, nxs_oc_import_character.js, tests/. Installed in characters/OpenCharacters-0.0.5.
+- **Testing:** 13 unit tests; in a real browser with the fixed script: chat and a 5 s video through Hermod (checked in Bifrost's log), a picture that matches the sheet. Groq was reached but refused with 403. Not tested: /animate and /edit in OC, voice (not built yet).
+- **Ticket:** 9e11855e84
+
+---
+

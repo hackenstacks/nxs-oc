@@ -361,7 +361,7 @@
 
     <script type="module">
       import { $, $$, delay, showEl, hideEl, prompt2, createFloatingWindow, sanitizeHtml, textToSpeech, sha256Text, dedent, downloadText, createGpt3Tokenizer, cosineDistance } from "./utils.js?v=20";
-      import { readCharacterFile, readPngCard } from "./nxs_oc_import_character.js?v=3";
+      import { readCharacterFile, readPngCard, looksOf, picturePrompt } from "./nxs_oc_import_character.js?v=4";
 
       window.onerror = function(errorMsg, url, lineNumber, columnNumber, errorObj) {
         alert(`Please report this error on the Discord or Github:\n\n${errorMsg}\n\nstack: ${errorObj?.stack}\n\nline: ${lineNumber}`);
@@ -2714,6 +2714,7 @@ OVERALL SUMMARY:
         }
 
         messageTextEl.innerHTML = DOMPurify.sanitize(marked.parse(streamedMessageText));
+        nxsShowVideos(messageTextEl);
         messageTextEl.querySelectorAll("pre > code").forEach(el => el.outerHTML = el.innerHTML); // not sure why `marked` is adding <pre><code>...</code></pre> around code blocks, but this fixes it
 
         if(shouldScrollDown) $.messageFeed.scrollTop = $.messageFeed.scrollHeight;
@@ -3286,7 +3287,8 @@ OVERALL SUMMARY:
               let prompt_msgs = await db.messages.where("threadId").equals(threadId).sortBy("id");
               prompt = prompt_msgs.filter(m => m.characterId !== -2 && m.message).slice(-6).map(m => String(m.message)).join(" ").slice(0, 300) || "a dramatic scene";
             }
-            await nxsGenerateImages(prompt, 1, threadId);
+            let pictured = await db.characters.get(parseInt($.messageFeed.dataset.characterId));
+            await nxsGenerateImages(picturePrompt(prompt, pictured), 1, threadId, prompt);
           } else if(message.startsWith("/name ") || message.startsWith("/avatar ")) {
             let arg = message.replace(/^\/(name|avatar) /, "");
             let thread = await db.threads.get(threadId);
@@ -4083,10 +4085,22 @@ OVERALL SUMMARY:
 
       $.sendButton.addEventListener("click", sendButtonClickHandler);
 
+      // Video models answer with a link only: put a player under it
+      function nxsShowVideos(el) {
+        for(const a of el?.querySelectorAll("a[href^='https://']") || []) {
+          const named = /^(generated )?video$/i.test(a.textContent.trim());
+          if(!named && !/\.(mp4|webm)([?#]|$)/i.test(a.href)) continue;
+          const v = document.createElement("video");
+          v.src = a.href; v.controls = v.loop = v.playsInline = true; v.preload = "metadata";
+          v.style.cssText = "display:block; max-width:min(420px,100%); border-radius:6px; margin-top:0.5rem;";
+          a.after(v);
+        }
+      }
+
       // ── NeXuS Image Generation ───────────────────────────────────────────────
       const NXS_BASE = window.location.origin;
 
-      async function nxsGenerateImages(prompt, count, threadId) {
+      async function nxsGenerateImages(prompt, count, threadId, caption=prompt) {
         count = count || 1;
         // Show a loading placeholder in the feed
         let loadingEl = document.createElement("div");
@@ -4115,7 +4129,7 @@ OVERALL SUMMARY:
         let messageObj = createMessageObj({
           threadId,
           characterId: -2,
-          message: `🖼️ *${prompt.slice(0,80)}${prompt.length>80?"…":""}*\n\n${imgHtml}`,
+          message: `🖼️ *${caption.slice(0,80)}${caption.length>80?"…":""}*\n\n${imgHtml}`,
           hiddenFrom: [],
         });
         messageObj.id = await addMessageToDb(messageObj);
@@ -4136,9 +4150,8 @@ OVERALL SUMMARY:
             let who = m.characterId === -1 ? "User" : (character?.name || "Character");
             return `${who}: ${String(m.message).slice(0, 120)}`;
           }).join(" | ");
-        let charDesc = character?.roleInstruction?.slice(0, 150) || "";
-        let scene = [charDesc, recent].filter(Boolean).join(". ");
-        return scene.slice(0, 400) || "a dramatic fantasy scene";
+        let scene = [looksOf(character).slice(0, 250), recent].filter(Boolean).join(". ");
+        return scene.slice(0, 700) || "a dramatic fantasy scene";
       }
 
       // 🖼️ button — single click = hint, double click = 3 scene images
@@ -4201,6 +4214,9 @@ OVERALL SUMMARY:
           };
         }
 
+        // Hermod (Bifrost's router) picks the model for every message: chat, pictures or video
+        providers = { auto: {label:'Hermod: chat, pictures, video', requires_key:true, key_present:true, kind:'chat'}, ...providers };
+
         // Populate dropdown — chat providers only, ready ones first
         const chatProviders = Object.entries(providers)
           .filter(([,p]) => p.kind && p.kind.includes('chat'))
@@ -4220,6 +4236,7 @@ OVERALL SUMMARY:
 
         // Model hints per provider
         const MODEL_HINTS = {
+          auto:         ['auto'],
           pollinations: ['openai','gpt-4o','claude-sonnet-4-5','gemini-2.0-flash','deepseek-r1','llama','mistral'],
           groq:         ['llama-3.3-70b-versatile','llama-3.1-8b-instant','gemma2-9b-it','mixtral-8x7b-32768'],
           mistral:      ['mistral-large-latest','mistral-medium-latest','mistral-small-latest','codestral-latest'],
@@ -4243,6 +4260,9 @@ OVERALL SUMMARY:
 
         sel.addEventListener('change', () => {
           const pid = sel.value;
+          // Hermod only chooses by itself when the model is called "auto"; other providers don't know that name
+          if(pid === 'auto') mdl.value = 'auto';
+          else if(mdl.value.trim() === 'auto') mdl.value = '';
           window.nxsSetProvider(pid, mdl.value.trim());
           updateStatus(pid, providers);
           refreshHints(pid);
@@ -4401,6 +4421,7 @@ OVERALL SUMMARY:
         let message = messageObj.message;
 
         el.querySelector(".messageText").innerHTML = DOMPurify.sanitize(marked.parse(message));
+        nxsShowVideos(el.querySelector(".messageText"));
         el.querySelector(".messageText").querySelectorAll("pre > code").forEach(el => el.outerHTML = el.innerHTML); // not sure why `marked` is adding <pre><code>...</code></pre> around code blocks, but this fixes it
 
         // add 'copy' button to code blocks

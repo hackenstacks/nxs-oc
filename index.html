@@ -361,6 +361,7 @@
 
     <script type="module">
       import { $, $$, delay, showEl, hideEl, prompt2, createFloatingWindow, sanitizeHtml, textToSpeech, sha256Text, dedent, downloadText, createGpt3Tokenizer, cosineDistance } from "./utils.js?v=20";
+      import { readCharacterFile } from "./nxs_oc_import_character.js?v=2";
 
       window.onerror = function(errorMsg, url, lineNumber, columnNumber, errorObj) {
         alert(`Please report this error on the Discord or Github:\n\n${errorMsg}\n\nstack: ${errorObj?.stack}\n\nline: ${lineNumber}`);
@@ -4535,7 +4536,36 @@ OVERALL SUMMARY:
       }
 
       // import data if they click import button
+      // NeXuS: a character file only adds a character. It opens in the character editor first, and existing data is never touched.
+      async function nxsImportCharacterFile(file) {
+        let json;
+        try { json = JSON.parse(await file.text()); } catch(e) { return false; }
+        const found = readCharacterFile(json, (await db.misc.get("userName"))?.value);
+        if(!found) return false;
+        const { character, chat } = found;
+        const result = await characterDetailsPrompt(character);
+        if(!result) return true; // cancelled
+        const characterObj = await addCharacter(result);
+        if(chat.length === 0) {
+          await createNewThreadWithCharacterId(characterObj.id);
+          return true;
+        }
+        const thread = await addThread("Imported chat", characterObj.id);
+        const start = Date.now() - chat.length;
+        for(let i = 0; i < chat.length; i++) {
+          await addMessageToDb(createMessageObj({threadId:thread.id, message:chat[i].content, characterId: chat[i].author === "user" ? -1 : characterObj.id, creationTime: start + i}));
+        }
+        await renderThreadList();
+        await showThread(thread.id);
+        return true;
+      }
+
       $.importDataFileInput.addEventListener("change", async function() {
+
+        if($.importDataFileInput.files[0] && await nxsImportCharacterFile($.importDataFileInput.files[0])) {
+          $.importDataFileInput.value = "";
+          return;
+        }
 
         let options = await prompt2({
           keepExistingData: {label: "Keep existing data?", type: "select", options:[{value:"yes", content:"Yes, keep."}, {value:"no", content:"No, DELETE existing data."}], defaultValue: "yes"},
